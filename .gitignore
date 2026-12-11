@@ -28,3 +28,8 @@ out/
 *.sw?
 .DS_Store
 *.pyc
+
+# Local Interview & Documentation Notes (Do Not Upload)
+INTERVIEW_MASTER_GUIDE.txt
+ELECTROMART_INTERVIEW_GUIDE.md
+*.interview.txt

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Routes, Route, Link, Navigate, useNavigate } from "react-router-dom";
+import { Routes, Route, Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import ProductsPage from "./pages/Products";
 import ProductDetailsPage from "./pages/ProductDetails";
 import CartPage from "./pages/Cart";
@@ -12,13 +12,12 @@ import ProfilePage from "./pages/Profile";
 import ForgotPasswordPage from "./pages/ForgotPassword";
 import WishlistPage from "./pages/Wishlist";
 import ProtectedRoute from "./components/ProtectedRoute";
+import AuthPromptModal from "./components/AuthPromptModal";
 import API, { authFetch, setToken, removeToken } from "./api";
 
 import AIChatWidget from "./components/AIChatWidget";
 
 function Navbar({ cartCount, isAuthenticated, currentUser }) {
-  if (!isAuthenticated) return null;
-
   return (
     <header className="navbar">
       <div className="navbar-inner">
@@ -29,21 +28,34 @@ function Navbar({ cartCount, isAuthenticated, currentUser }) {
         <nav className="nav-links">
           <Link to="/products">Products</Link>
 
-          <Link to="/cart" className="cart-link">
-            Cart
-            <span className="cart-badge">{cartCount}</span>
-          </Link>
+          {isAuthenticated ? (
+            <>
+              <Link to="/cart" className="cart-link">
+                Cart
+                <span className="cart-badge">{cartCount}</span>
+              </Link>
 
-          <Link to="/profile" className="outline-btn nav-btn">
-            👤 Profile
-          </Link>
-          {currentUser?.role === "admin" && (
-            <a href="https://electro-mart-6qle-beige.vercel.app" className="primary-btn nav-btn" style={{ background: "#d32f2f", color: "white" }}>
-              ⚙️ Admin Panel
-            </a>
+              <Link to="/profile" className="outline-btn nav-btn">
+                👤 Profile
+              </Link>
+              {currentUser?.role === "admin" && (
+                <a href="https://electro-mart-6qle-beige.vercel.app" className="primary-btn nav-btn" style={{ background: "#d32f2f", color: "white" }}>
+                  ⚙️ Admin Panel
+                </a>
+              )}
+
+              <span className="user-chip">{currentUser?.name || "Customer"}</span>
+            </>
+          ) : (
+            <>
+              <Link to="/login" className="outline-btn nav-btn">
+                Sign In
+              </Link>
+              <Link to="/signup" className="primary-btn nav-btn">
+                Create Account
+              </Link>
+            </>
           )}
-
-          <span className="user-chip">{currentUser?.name || "Customer"}</span>
         </nav>
       </div>
     </header>
@@ -52,6 +64,7 @@ function Navbar({ cartCount, isAuthenticated, currentUser }) {
 
 function App() {
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [cartItems, setCartItems] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -61,6 +74,7 @@ function App() {
   );
   
   const [toast, setToast] = useState(null);
+  const [authPrompt, setAuthPrompt] = useState({ open: false, message: "" });
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -133,6 +147,14 @@ function App() {
     setTimeout(() => setToast(null), 2200);
   };
 
+  const openAuthPrompt = (message) => {
+    setAuthPrompt({ open: true, message });
+  };
+
+  const closeAuthPrompt = () => {
+    setAuthPrompt({ open: false, message: "" });
+  };
+
   const handleLogin = (userData) => {
     if (userData.token) setToken(userData.token);
     setIsAuthenticated(true);
@@ -172,6 +194,13 @@ function App() {
   };
 
   const addToCart = async (product) => {
+    if (!isAuthenticated) {
+      openAuthPrompt(
+        `Please sign in or create an account first to add "${product.name}" to your cart.`
+      );
+      return;
+    }
+
     try {
       const existing = cartItems.find((item) => item._id === product._id);
       const newQuantity = existing ? existing.quantity + 1 : 1;
@@ -200,6 +229,13 @@ function App() {
   };
 
   const addToWishlist = async (product) => {
+    if (!isAuthenticated) {
+      openAuthPrompt(
+        `Please sign in or create an account first to save "${product.name}" to your wishlist.`
+      );
+      return;
+    }
+
     try {
       const exists = wishlistItems.some((item) => item._id === product._id);
       if (exists) {
@@ -435,13 +471,7 @@ function App() {
       <Routes>
         <Route
           path="/"
-          element={
-            isAuthenticated ? (
-              <Navigate to="/products" replace />
-            ) : (
-              <Navigate to="/login" replace />
-            )
-          }
+          element={<Navigate to="/products" replace />}
         />
 
         <Route
@@ -459,24 +489,20 @@ function App() {
         <Route
           path="/products"
           element={
-            <ProtectedRoute isAuthenticated={isAuthenticated}>
-              <ProductsPage
-                onAddToCart={addToCart}
-                onAddToWishlist={addToWishlist}
-              />
-            </ProtectedRoute>
+            <ProductsPage
+              onAddToCart={addToCart}
+              onAddToWishlist={addToWishlist}
+            />
           }
         />
 
         <Route
           path="/products/:id"
           element={
-            <ProtectedRoute isAuthenticated={isAuthenticated}>
-              <ProductDetailsPage
-                onAddToCart={addToCart}
-                onAddToWishlist={addToWishlist}
-              />
-            </ProtectedRoute>
+            <ProductDetailsPage
+              onAddToCart={addToCart}
+              onAddToWishlist={addToWishlist}
+            />
           }
         />
 
@@ -566,9 +592,23 @@ function App() {
 
         <Route
           path="*"
-          element={<Navigate to={isAuthenticated ? "/products" : "/login"} replace />}
+          element={<Navigate to="/products" replace />}
         />
       </Routes>
+
+      <AuthPromptModal
+        isOpen={authPrompt.open}
+        message={authPrompt.message}
+        onClose={closeAuthPrompt}
+        onSignIn={() => {
+          closeAuthPrompt();
+          navigate("/login", { state: { from: location.pathname } });
+        }}
+        onSignUp={() => {
+          closeAuthPrompt();
+          navigate("/signup", { state: { from: location.pathname } });
+        }}
+      />
 
       {isAuthenticated && <AIChatWidget currentUser={currentUser} onCartUpdated={fetchUserData} />}
     </>

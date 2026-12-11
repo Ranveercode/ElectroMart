@@ -1,8 +1,10 @@
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useState } from "react";
 
 function SignupPage({ isAuthenticated, onSignup }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const from = location.state?.from || "/products";
 
   const [step, setStep] = useState("register"); // 'register' or 'verify'
   const [formData, setFormData] = useState({
@@ -116,7 +118,7 @@ function SignupPage({ isAuthenticated, onSignup }) {
         token: data.token,
       });
 
-      navigate("/products", { replace: true });
+      navigate(from, { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {
