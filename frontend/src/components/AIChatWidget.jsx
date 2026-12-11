@@ -2,9 +2,14 @@ import { useState, useRef, useEffect } from "react";
 import API, { authFetch } from "../api";
 
 const AIChatWidget = ({ currentUser, onCartUpdated }) => {
+    const firstName =
+        currentUser?.firstName ||
+        currentUser?.name?.split(" ")[0] ||
+        "there";
+
     const [isOpen, setIsOpen] = useState(false);
     const [messages, setMessages] = useState([
-        { role: "assistant", content: `Hi ${currentUser?.firstName || "there"}! I'm your AI Shopping Assistant. How can I help you today?` }
+        { role: "assistant", content: `Hi ${firstName}! I'm your AI Shopping Assistant. How can I help you today?` }
     ]);
     const [input, setInput] = useState("");
     const [loading, setLoading] = useState(false);
@@ -23,7 +28,7 @@ const AIChatWidget = ({ currentUser, onCartUpdated }) => {
                     if (data.messages && data.messages.length > 0) {
                         const greeting = {
                             role: "assistant",
-                            content: `Hi ${currentUser?.firstName || "there"}! I'm your AI Shopping Assistant. How can I help you today?`,
+                            content: `Hi ${firstName}! I'm your AI Shopping Assistant. How can I help you today?`,
                         };
                         setMessages([greeting, ...data.messages]);
                     }
