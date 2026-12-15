@@ -463,7 +463,7 @@ Below is the definitive reference of every file across the ElectroMart codebase,
 
 ### 3. Admin Panel (`admin/frontend/`)
 
-| File Path | Role / Functionality | Imported By | Outbound Connections / Imports |
+| File Path | Role / Functionality | Imported by | Outbound Connections / Imports |
 |---|---|---|---|
 | `admin/frontend/src/main.jsx` | Admin React SPA entry point | HTML root | `React`, `ReactDOM`, `BrowserRouter`, `App.jsx` |
 | `admin/frontend/src/App.jsx` | Admin authentication context, sidebar shell, route guards | `main.jsx` | Admin page components, `react-router-dom` |
