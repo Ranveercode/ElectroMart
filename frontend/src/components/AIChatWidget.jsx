@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import API, { authFetch } from "../api";
 
-const AIChatWidget = ({ currentUser, onCartUpdated }) => {
+const AIChatWidget = ({ currentUser, isAuthenticated, onRequireAuth, onCartUpdated }) => {
     const firstName =
         currentUser?.firstName ||
         currentUser?.name?.split(" ")[0] ||
@@ -19,9 +19,9 @@ const AIChatWidget = ({ currentUser, onCartUpdated }) => {
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     };
 
-    // Load last 5 messages from server when chat opens
+    // Load last 5 messages from server when chat opens (authenticated users only)
     useEffect(() => {
-        if (isOpen) {
+        if (isOpen && isAuthenticated) {
             authFetch(`${API}/api/ai/history`)
                 .then((res) => res.json())
                 .then((data) => {
@@ -35,7 +35,7 @@ const AIChatWidget = ({ currentUser, onCartUpdated }) => {
                 })
                 .catch((err) => console.error("Failed to load chat history:", err));
         }
-    }, [isOpen]);
+    }, [isOpen, isAuthenticated]);
 
     useEffect(() => {
         scrollToBottom();
@@ -62,9 +62,13 @@ const AIChatWidget = ({ currentUser, onCartUpdated }) => {
             if (res.ok) {
                 const data = await res.json();
                 setMessages([...newMessages, { role: "assistant", content: data.message }]);
-                
-                // Always refresh cart/orders after AI response in case it modified anything
-                if (onCartUpdated) onCartUpdated();
+
+                if (data.requiresAuth && onRequireAuth) {
+                    onRequireAuth("Please sign in or create an account first to add items to your cart or place an order.");
+                } else if (isAuthenticated && onCartUpdated) {
+                    // Refresh cart/orders after AI response in case it modified anything
+                    onCartUpdated();
+                }
             } else {
                 setMessages([...newMessages, { role: "assistant", content: "Sorry, I'm having trouble connecting to my brain right now." }]);
             }

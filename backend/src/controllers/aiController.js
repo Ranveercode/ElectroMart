@@ -6,6 +6,36 @@ const ChatHistory = require("../models/ChatHistory");
 
 const GROQ_MODEL = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
 
+const SEGMENT_SYNONYMS = {
+    mobile: "Mobile",
+    mobiles: "Mobile",
+    phone: "Mobile",
+    phones: "Mobile",
+    smartphone: "Mobile",
+    smartphones: "Mobile",
+    laptop: "Laptop",
+    laptops: "Laptop",
+    watch: "Watch",
+    watches: "Watch",
+    smartwatch: "Watch",
+    smartwatches: "Watch",
+    audio: "Audio",
+    headphone: "Audio",
+    headphones: "Audio",
+    earbud: "Audio",
+    earbuds: "Audio",
+    speaker: "Audio",
+    speakers: "Audio",
+    tablet: "Tablet",
+    tablets: "Tablet",
+    accessory: "Accessories",
+    accessories: "Accessories",
+};
+
+function escapeRegex(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function getGroqClient() {
     if (!process.env.GROQ_API_KEY) {
         throw new Error("GROQ_API_KEY environment variable is missing");
@@ -109,19 +139,55 @@ async function executeTool(name, args, userId) {
     switch (name) {
         case "search_products": {
             const filter = {};
-            if (args.query && args.query.trim()) {
-                const regex = new RegExp(args.query.trim(), "i");
-                filter.$or = [{ name: regex }, { description: regex }, { segment: regex }];
-            }
+
             if (args.category && args.category.trim()) {
-                filter.segment = new RegExp(args.category.trim(), "i");
+                const catKey = args.category.trim().toLowerCase();
+                const mappedCat = SEGMENT_SYNONYMS[catKey] || args.category.trim();
+                filter.segment = new RegExp(escapeRegex(mappedCat), "i");
             }
+
+            if (args.query && args.query.trim()) {
+                const words = args.query
+                    .trim()
+                    .toLowerCase()
+                    .split(/\s+/)
+                    .filter(Boolean);
+
+                const mappedSegments = [
+                    ...new Set(words.map((w) => SEGMENT_SYNONYMS[w]).filter(Boolean)),
+                ];
+                const nonSegmentWords = words.filter((w) => !SEGMENT_SYNONYMS[w]);
+
+                if (mappedSegments.length > 0 && nonSegmentWords.length === 0) {
+                    // Pure category query like "mobile phones" or "smartwatches"
+                    filter.segment = {
+                        $in: mappedSegments.map((s) => new RegExp(`^${escapeRegex(s)}$`, "i")),
+                    };
+                } else {
+                    const wordConditions = words.map((w) => {
+                        const mapped = SEGMENT_SYNONYMS[w];
+                        const pattern = mapped
+                            ? new RegExp(`${escapeRegex(w)}|${escapeRegex(mapped)}`, "i")
+                            : new RegExp(escapeRegex(w), "i");
+                        return {
+                            $or: [
+                                { name: pattern },
+                                { description: pattern },
+                                { segment: pattern },
+                            ],
+                        };
+                    });
+                    filter.$and = wordConditions;
+                }
+            }
+
             if (typeof args.maxPrice === "number" && args.maxPrice > 0) {
                 filter.price = { $lte: args.maxPrice };
             }
 
             const products = await Product.find(filter)
                 .select("_id name segment price stock description")
+                .sort({ price: 1 })
                 .limit(10)
                 .lean();
 
@@ -132,6 +198,13 @@ async function executeTool(name, args, userId) {
         }
 
         case "get_cart": {
+            if (!userId) {
+                return {
+                    success: false,
+                    requiresAuth: true,
+                    error: "User is not signed in. Ask them to sign in or create an account first.",
+                };
+            }
             const cart = await Cart.findOne({ user: userId }).populate("items.product").lean();
             if (!cart || !cart.items || cart.items.length === 0) {
                 return { items: [], subtotal: 0, message: "Your cart is empty." };
@@ -150,6 +223,13 @@ async function executeTool(name, args, userId) {
         }
 
         case "add_to_cart": {
+            if (!userId) {
+                return {
+                    success: false,
+                    requiresAuth: true,
+                    error: "User is not signed in. Ask them to sign in or create an account first.",
+                };
+            }
             const qty = Math.max(1, Number(args.quantity) || 1);
             const product = await Product.findById(args.productId).lean();
             if (!product) {
@@ -181,6 +261,13 @@ async function executeTool(name, args, userId) {
         }
 
         case "remove_from_cart": {
+            if (!userId) {
+                return {
+                    success: false,
+                    requiresAuth: true,
+                    error: "User is not signed in. Ask them to sign in or create an account first.",
+                };
+            }
             const cart = await Cart.findOne({ user: userId });
             if (!cart) {
                 return { success: false, error: "Cart is empty." };
@@ -197,6 +284,13 @@ async function executeTool(name, args, userId) {
         }
 
         case "checkout": {
+            if (!userId) {
+                return {
+                    success: false,
+                    requiresAuth: true,
+                    error: "User is not signed in. Ask them to sign in or create an account first.",
+                };
+            }
             const cart = await Cart.findOne({ user: userId }).populate("items.product");
             if (!cart || cart.items.length === 0) {
                 return { success: false, error: "Cannot checkout with an empty cart." };
@@ -254,7 +348,7 @@ async function executeTool(name, args, userId) {
 const handleChat = async (req, res) => {
     try {
         const { messages } = req.body;
-        const userId = req.user._id;
+        const userId = req.user?._id || null;
 
         if (!messages || !Array.isArray(messages) || messages.length === 0) {
             return res.status(400).json({ message: "Messages history is required." });
@@ -273,14 +367,17 @@ const handleChat = async (req, res) => {
             role: "system",
             content:
                 "You are ElectroMart's friendly AI Shopping Assistant. All prices are in Indian Rupees (₹). " +
-                "Use the provided tools to search ElectroMart's live MongoDB catalog, inspect the user's cart, " +
-                "add/remove items, or place an order. Never invent product IDs or prices — always call search_products first. " +
-                "Keep responses concise, helpful, and easy to read.",
+                "Available product segments in the database are: Mobile, Laptop, Watch, Audio, Tablet, Accessories. " +
+                "Use search_products with query/category/maxPrice to search ElectroMart's live MongoDB catalog. " +
+                "Never invent product IDs or prices — always call search_products first. " +
+                "When listing products, show the product name and price in ₹ clearly. " +
+                "If a tool returns requiresAuth: true, politely tell the user to sign in or create an account first.",
         };
 
         const conversation = [systemPrompt, ...recentMessages];
         let detectedIntent = "chat";
         let apiSuccess = true;
+        let requiresAuth = false;
 
         // Tool-calling loop (max 5 turns)
         let finalReply = "";
@@ -315,6 +412,9 @@ const handleChat = async (req, res) => {
                     let toolResult;
                     try {
                         toolResult = await executeTool(fnName, parsedArgs, userId);
+                        if (toolResult && toolResult.requiresAuth) {
+                            requiresAuth = true;
+                        }
                         if (toolResult && toolResult.success === false) {
                             apiSuccess = false;
                         }
@@ -339,8 +439,8 @@ const handleChat = async (req, res) => {
             finalReply = "I completed your request. Let me know if you need anything else!";
         }
 
-        // Persist user message and assistant reply to ChatHistory (non-blocking if it fails)
-        if (lastUserMessage) {
+        // Persist user message and assistant reply to ChatHistory when signed in
+        if (userId && lastUserMessage) {
             ChatHistory.insertMany([
                 { user: userId, role: "user", content: lastUserMessage.content },
                 { user: userId, role: "assistant", content: finalReply },
@@ -351,6 +451,7 @@ const handleChat = async (req, res) => {
             message: finalReply,
             intent: detectedIntent,
             api_success: apiSuccess,
+            requiresAuth,
         });
     } catch (error) {
         console.error("AI Controller Error:", error);

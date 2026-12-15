@@ -610,7 +610,12 @@ function App() {
         }}
       />
 
-      {isAuthenticated && <AIChatWidget currentUser={currentUser} onCartUpdated={fetchUserData} />}
+      <AIChatWidget
+        currentUser={currentUser}
+        isAuthenticated={isAuthenticated}
+        onRequireAuth={openAuthPrompt}
+        onCartUpdated={fetchUserData}
+      />
     </>
   );
 }

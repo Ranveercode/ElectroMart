@@ -1,26 +1,20 @@
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 
-const protect = async (req, res, next) => {
-    let token;
-
-    // Check Authorization header first (works on all browsers including mobile)
+function extractToken(req) {
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith("Bearer ")) {
-        token = authHeader.split(" ")[1];
+        return authHeader.split(" ")[1];
     }
+    return req.cookies?.jwt || null;
+}
 
-    // Fall back to cookie (works on desktop browsers)
-    if (!token) {
-        token = req.cookies.jwt;
-    }
+const protect = async (req, res, next) => {
+    const token = extractToken(req);
 
     if (token) {
         try {
-            // Verify token
             const decoded = jwt.verify(token, process.env.JWT_ACCESS_SECRET);
-
-            // Get user from the token, exclude password
             req.user = await User.findById(decoded.id).select("-password");
 
             if (req.user && req.user.isBanned) {
@@ -37,6 +31,26 @@ const protect = async (req, res, next) => {
     }
 };
 
+const optionalProtect = async (req, res, next) => {
+    const token = extractToken(req);
+    if (!token) {
+        req.user = null;
+        return next();
+    }
+
+    try {
+        const decoded = jwt.verify(token, process.env.JWT_ACCESS_SECRET);
+        const user = await User.findById(decoded.id).select("-password");
+        if (user && user.isBanned) {
+            return res.status(403).json({ message: "Your account has been banned by an administrator." });
+        }
+        req.user = user || null;
+    } catch {
+        req.user = null;
+    }
+    next();
+};
+
 const admin = (req, res, next) => {
     if (req.user && req.user.role === "admin") {
         next();
@@ -45,5 +59,5 @@ const admin = (req, res, next) => {
     }
 };
 
-module.exports = { protect, admin };
+module.exports = { protect, optionalProtect, admin };
 
